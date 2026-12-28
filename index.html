@@ -1,116 +1,868 @@
-function buildFallback(data = {}) {
-  const objetivo = (data.objetivo || "evoluir nos treinos").toLowerCase();
-  const tempo = (data.tempo || "40 a 50 minutos").toLowerCase();
-  const obstaculos = Array.isArray(data.obstaculos) && data.obstaculos.length
-    ? data.obstaculos.join(", ").toLowerCase()
-    : "falta de periodização";
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Diagnóstico de Treino — Sebastian Treinador</title>
+  <style>
+    :root {
+      --bg: #09090B;
+      --card: #141418;
+      --card-hover: #1C1C22;
+      --border: #27272A;
+      --text: #FAFAFA;
+      --muted: #A1A1AA;
+      --accent: #EF4444;
+      --accent-hover: #DC2626;
+      --accent-soft: rgba(239, 68, 68, 0.14);
+      --green: #22C55E;
+      --amber: #F59E0B;
+    }
 
-  return {
-    tituloPerfil: "Potencial Alto Travado por Falta de Estrutura",
-    metricas: {
-      eficiencia: 46,
-      riscoEstagnacao: 78,
-      potencial30d: 92
-    },
-    analise: `Para quem busca ${objetivo} com ${tempo} por sessão, o principal freio hoje está ligado a ${obstaculos}. Sem uma planilha estruturada com progressão de cargas e escolha certa de exercícios, você gasta energia mas o corpo estagna rápido.`,
-    semanas: [
-      "Semana 1: Organizar a divisão de treino para caber no seu tempo real e eliminar exercícios desnecessários.",
-      "Semana 2: Aplicar técnica limpa e controle de descanso para aumentar a intensidade real.",
-      "Semana 3: Iniciar progressão planejada de cargas e repetições para quebrar o platô.",
-      "Semana 4: Consolidar a constância com ganho claro de força, disposição e resposta visual."
-    ]
-  };
-}
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; }
 
-module.exports = async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 20px 16px 40px;
+      -webkit-font-smoothing: antialiased;
+    }
 
-  if (req.method === "OPTIONS") {
-    return res.status(200).end();
-  }
+    .app {
+      width: 100%;
+      max-width: 460px;
+      display: flex;
+      flex-direction: column;
+    }
 
-  if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
-  }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      min-height: 36px;
+    }
 
-  const data = req.body || {};
-  const apiKey = process.env.GEMINI_API_KEY;
+    .back-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      transition: 0.2s;
+    }
 
-  if (!apiKey) {
-    return res.status(200).json(buildFallback(data));
-  }
+    .back-btn:hover { background: var(--card-hover); }
+    .back-btn.hidden { visibility: hidden; pointer-events: none; }
 
-  const prompt = `Você é o assistente técnico do personal trainer Sebastian (@sebastiantreinador).
-Analise as respostas abaixo de um seguidor e devolva APENAS um JSON válido (sem markdown) no formato exato:
-{
-  "tituloPerfil": "string curta e impactante (máx 45 caracteres)",
-  "metricas": {
-    "eficiencia": number entre 30 e 68,
-    "riscoEstagnacao": number entre 62 e 92,
-    "potencial30d": number entre 82 e 97
-  },
-  "analise": "parágrafo direto de 3 a 4 frases em português do Brasil citando explicitamente o objetivo, o tempo disponível e o principal obstáculo marcado, explicando por que uma planilha estruturada resolve esse travamento",
-  "semanas": [
-    "Semana 1: ...",
-    "Semana 2: ...",
-    "Semana 3: ...",
-    "Semana 4: ..."
-  ]
-}
+    .top-label {
+      font-size: 11px;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 700;
+    }
 
-Respostas do seguidor:
-- Objetivo: ${data.objetivo || "Não informado"}
-- Local de treino: ${data.local || "Não informado"}
-- Frequência: ${data.frequencia || "Não informada"}
-- Idade: ${data.idade || 28} anos | Altura: ${data.altura || 172} cm | Peso: ${data.peso || 74} kg
-- Obstáculos: ${Array.isArray(data.obstaculos) ? data.obstaculos.join(", ") : "Não informado"}
-- Tempo por treino: ${data.tempo || "Não informado"}
-- Meta em 30 dias: ${data.meta30d || "Não informada"}
+    .step-count {
+      font-size: 12px;
+      color: var(--muted);
+      min-width: 36px;
+      text-align: right;
+    }
 
-Regras: tom motivador, técnico e realista, sem promessas médicas milagrosas.`;
+    .progress-track {
+      width: 100%;
+      height: 5px;
+      background: #1F1F24;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 26px;
+    }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6500);
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), #FB7185);
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
 
-  try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: 0.7
-          }
-        })
+    .screen {
+      animation: fadeUp 0.28s ease;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      font-size: 27px;
+      line-height: 1.22;
+      font-weight: 800;
+      margin-bottom: 12px;
+    }
+
+    h2 {
+      font-size: 22px;
+      line-height: 1.28;
+      font-weight: 800;
+      margin-bottom: 10px;
+    }
+
+    .subtitle {
+      font-size: 15px;
+      line-height: 1.55;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+
+    .check-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+
+    .check-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 13px 14px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .check-icon {
+      color: var(--green);
+      font-weight: 900;
+      font-size: 15px;
+      margin-top: 1px;
+    }
+
+    .options {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      margin-bottom: 22px;
+    }
+
+    .option-btn {
+      width: 100%;
+      text-align: left;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 16px;
+      border-radius: 14px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: 0.18s;
+    }
+
+    .option-btn:hover { background: var(--card-hover); border-color: #3F3F46; }
+    .option-btn.selected { border-color: var(--accent); background: var(--accent-soft); }
+
+    .option-check {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid #52525B;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      color: #FFF;
+    }
+
+    .option-btn.selected .option-check {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .slider-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px 20px;
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    .slider-value {
+      font-size: 46px;
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .slider-unit {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--accent);
+      margin-left: 4px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      margin: 22px 0 10px;
+      accent-color: var(--accent);
+      height: 6px;
+      cursor: pointer;
+    }
+
+    .slider-bounds {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 16px 20px;
+      border-radius: 14px;
+      border: none;
+      background: var(--accent);
+      color: #FFF;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: 0.2s;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+    .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+    .btn-ghost {
+      width: 100%;
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-ghost:hover { color: var(--text); border-color: #52525B; }
+
+    .authority-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      margin-bottom: 24px;
+    }
+
+    .profile-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .avatar {
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #FFF;
+      font-weight: 800;
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+      border: 2px solid var(--accent);
+    }
+
+    .avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .profile-name { font-size: 16px; font-weight: 800; }
+    .profile-handle { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+    .authority-text {
+      font-size: 14px;
+      line-height: 1.55;
+      color: #D4D4D8;
+      margin-bottom: 18px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .stat-box {
+      background: #0D0D10;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 8px;
+      text-align: center;
+    }
+
+    .stat-title { font-size: 13px; font-weight: 800; color: var(--accent); }
+    .stat-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+    .loading-wrap {
+      text-align: center;
+      padding: 36px 10px;
+    }
+
+    .ring-box {
+      position: relative;
+      width: 132px;
+      height: 132px;
+      margin: 0 auto 24px;
+    }
+
+    .ring-box svg { transform: rotate(-90deg); width: 132px; height: 132px; }
+    .ring-bg { fill: none; stroke: #27272A; stroke-width: 9; }
+    .ring-fg { fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: round; transition: stroke-dashoffset 0.15s linear; }
+
+    .ring-pct {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      font-weight: 800;
+    }
+
+    .loading-msg { font-size: 15px; color: var(--muted); min-height: 24px; }
+
+    .result-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+
+    .metric-row { margin-bottom: 14px; }
+    .metric-row:last-child { margin-bottom: 0; }
+    .metric-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+    .metric-bar { height: 8px; background: #27272A; border-radius: 999px; overflow: hidden; }
+    .metric-fill { height: 100%; border-radius: 999px; width: 0%; transition: width 0.8s ease; }
+
+    .analysis-text { font-size: 14.5px; line-height: 1.6; color: #E4E4E7; }
+
+    .timeline { display: flex; flex-direction: column; gap: 10px; }
+    .week-item {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      background: #0D0D10;
+      border: 1px solid var(--border);
+      padding: 12px;
+      border-radius: 12px;
+    }
+    .week-tag {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 800;
+      padding: 4px 8px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+    .week-desc { font-size: 13.5px; line-height: 1.45; color: #D4D4D8; }
+
+    .offer-box {
+      background: linear-gradient(180deg, rgba(239, 68, 68, 0.16), rgba(20, 20, 24, 1));
+      border: 1px solid var(--accent);
+      border-radius: 18px;
+      padding: 20px;
+      margin-top: 18px;
+      text-align: center;
+    }
+
+    .offer-box h3 { font-size: 19px; font-weight: 800; margin-bottom: 8px; }
+    .offer-box p { font-size: 14px; color: #D4D4D8; line-height: 1.5; margin-bottom: 18px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar" id="topbar">
+      <button class="back-btn hidden" id="backBtn" aria-label="Voltar">←</button>
+      <span class="top-label">DIAGNÓSTICO DE TREINO</span>
+      <span class="step-count" id="stepCount"></span>
+    </div>
+
+    <div class="progress-track" id="progressTrack">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+
+    <main id="screenRoot"></main>
+  </div>
+
+  <script>
+    const QUIZ_CONFIG = {
+      name: "Sebastian Treinador",
+      handle: "@sebastiantreinador",
+      initials: "ST",
+      avatarUrl: "./foto-sebastian.jpg",
+      ctaTitle: "Planilha de Treino Estruturada",
+      ctaSubtitle: "Pare de treinar no improviso. Acesse a planilha prática do Sebastian com divisão inteligente, progressão de cargas e preço acessível para evoluir nos próximos 30 dias.",
+      ctaButtonText: "QUERO MINHA PLANILHA AGORA",
+      ctaUrl: "https://pay.kiwify.com.br/SEU-LINK-AQUI"
+    };
+
+    const TOTAL_STEPS = 10;
+    let step = 0;
+
+    const answers = {
+      objetivo: "",
+      local: "",
+      frequencia: "",
+      idade: 28,
+      altura: 172,
+      peso: 74,
+      obstaculos: [],
+      tempo: "",
+      meta30d: ""
+    };
+
+    const root = document.getElementById("screenRoot");
+    const backBtn = document.getElementById("backBtn");
+    const stepCount = document.getElementById("stepCount");
+    const progressFill = document.getElementById("progressFill");
+    const progressTrack = document.getElementById("progressTrack");
+
+    backBtn.addEventListener("click", () => {
+      if (step > 0 && step < 11) {
+        step--;
+        render();
       }
-    );
+    });
 
-    clearTimeout(timeout);
-
-    if (!response.ok) {
-      return res.status(200).json(buildFallback(data));
+    function updateHeader() {
+      const showNav = step >= 1 && step <= 10;
+      backBtn.classList.toggle("hidden", !showNav);
+      progressTrack.style.display = step === 0 || step >= 11 ? "none" : "block";
+      stepCount.textContent = showNav ? `${step}/${TOTAL_STEPS}` : "";
+      progressFill.style.width = showNav ? `${(step / TOTAL_STEPS) * 100}%` : "0%";
     }
 
-    const json = await response.json();
-    const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) {
-      return res.status(200).json(buildFallback(data));
+    function next() {
+      step++;
+      render();
     }
 
-    const parsed = JSON.parse(rawText);
-    if (!parsed.tituloPerfil || !parsed.analise || !Array.isArray(parsed.semanas)) {
-      return res.status(200).json(buildFallback(data));
+    function renderSingle(badge, title, subtitle, key, options) {
+      root.innerHTML = `
+        <div class="screen">
+          <span class="badge">${badge}</span>
+          <h2>${title}</h2>
+          ${subtitle ? `<p class="subtitle">${subtitle}</p>` : `<div style="height:14px"></div>`}
+          <div class="options">
+            ${options.map(opt => `
+              <button class="option-btn ${answers[key] === opt ? "selected" : ""}" data-val="${opt}">
+                <span>${opt}</span>
+                <span class="option-check">${answers[key] === opt ? "✓" : ""}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      `;
+      root.querySelectorAll(".option-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          answers[key] = btn.dataset.val;
+          next();
+        });
+      });
     }
 
-    return res.status(200).json(parsed);
-  } catch (err) {
-    clearTimeout(timeout);
-    return res.status(200).json(buildFallback(data));
-  }
-};
+    function renderSlider(badge, title, subtitle, key, min, max, unit) {
+      root.innerHTML = `
+        <div class="screen">
+          <span class="badge">${badge}</span>
+          <h2>${title}</h2>
+          <p class="subtitle">${subtitle}</p>
+          <div class="slider-card">
+            <div class="slider-value"><span id="sliderNum">${answers[key]}</span><span class="slider-unit">${unit}</span></div>
+            <input type="range" id="sliderInput" min="${min}" max="${max}" value="${answers[key]}" />
+            <div class="slider-bounds"><span>${min} ${unit}</span><span>${max} ${unit}</span></div>
+          </div>
+          <button class="btn-primary" id="continueBtn">Continuar</button>
+        </div>
+      `;
+      const input = document.getElementById("sliderInput");
+      const num = document.getElementById("sliderNum");
+      input.addEventListener("input", () => {
+        answers[key] = Number(input.value);
+        num.textContent = input.value;
+      });
+      document.getElementById("continueBtn").addEventListener("click", next);
+    }
+
+    function renderMulti(badge, title, subtitle, key, options) {
+      root.innerHTML = `
+        <div class="screen">
+          <span class="badge">${badge}</span>
+          <h2>${title}</h2>
+          <p class="subtitle">${subtitle}</p>
+          <div class="options">
+            ${options.map(opt => {
+              const active = answers[key].includes(opt);
+              return `
+                <button class="option-btn ${active ? "selected" : ""}" data-val="${opt}">
+                  <span>${opt}</span>
+                  <span class="option-check">${active ? "✓" : ""}</span>
+                </button>
+              `;
+            }).join("")}
+          </div>
+          <button class="btn-primary" id="multiNext" ${answers[key].length === 0 ? "disabled" : ""}>Continuar</button>
+        </div>
+      `;
+      const btnNext = document.getElementById("multiNext");
+      root.querySelectorAll(".option-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const val = btn.dataset.val;
+          if (answers[key].includes(val)) {
+            answers[key] = answers[key].filter(i => i !== val);
+          } else {
+            answers[key].push(val);
+          }
+          btn.classList.toggle("selected");
+          btn.querySelector(".option-check").textContent = answers[key].includes(val) ? "✓" : "";
+          btnNext.disabled = answers[key].length === 0;
+        });
+      });
+      btnNext.addEventListener("click", next);
+    }
+
+    function renderAuthority() {
+      const avatarHtml = QUIZ_CONFIG.avatarUrl
+        ? `<img src="${QUIZ_CONFIG.avatarUrl}" alt="${QUIZ_CONFIG.name}" onerror="this.remove(); this.parentElement.textContent='${QUIZ_CONFIG.initials}';" />`
+        : QUIZ_CONFIG.initials;
+
+      root.innerHTML = `
+        <div class="screen">
+          <span class="badge">MÉTODO VALIDADO</span>
+          <h2>Treinar no piloto automático é o que mais trava a sua evolução.</h2>
+          <div class="authority-card">
+            <div class="profile-row">
+              <div class="avatar">${avatarHtml}</div>
+              <div>
+                <div class="profile-name">${QUIZ_CONFIG.name}</div>
+                <div class="profile-handle">${QUIZ_CONFIG.handle}</div>
+              </div>
+            </div>
+            <p class="authority-text">
+              A maioria das pessoas até se esforça na academia, mas repete fichas genéricas sem progressão de carga e sem volume adequado. Com uma planilha bem estruturada para a sua rotina, cada treino passa a gerar resultado visível.
+            </p>
+            <div class="stats-grid">
+              <div class="stat-box">
+                <div class="stat-title">Estruturado</div>
+                <div class="stat-sub">Sem achismo</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-title">100% Prático</div>
+                <div class="stat-sub">Fácil de seguir</div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-title">30 Dias</div>
+                <div class="stat-sub">Evolução real</div>
+              </div>
+            </div>
+          </div>
+          <button class="btn-primary" id="authNext">Continuar meu diagnóstico</button>
+        </div>
+      `;
+      document.getElementById("authNext").addEventListener("click", next);
+    }
+
+    async function renderLoadingAndFetch() {
+      const circumference = 2 * Math.PI * 56;
+      const msgs = [
+        "Analisando seu perfil físico e rotina...",
+        "Cruzando frequência semanal com tempo de treino...",
+        "Identificando os gargalos que travam seus resultados...",
+        "Montando seu plano prático de 4 semanas..."
+      ];
+
+      root.innerHTML = `
+        <div class="screen loading-wrap">
+          <span class="badge">INTELIGÊNCIA ARTIFICIAL</span>
+          <div class="ring-box">
+            <svg viewBox="0 0 132 132">
+              <circle class="ring-bg" cx="66" cy="66" r="56"></circle>
+              <circle class="ring-fg" id="ringFg" cx="66" cy="66" r="56" stroke-dasharray="${circumference}" stroke-dashoffset="${circumference}"></circle>
+            </svg>
+            <div class="ring-pct" id="ringPct">0%</div>
+          </div>
+          <h2>Gerando seu diagnóstico...</h2>
+          <p class="loading-msg" id="loadingMsg">${msgs[0]}</p>
+        </div>
+      `;
+
+      const ringFg = document.getElementById("ringFg");
+      const ringPct = document.getElementById("ringPct");
+      const loadingMsg = document.getElementById("loadingMsg");
+
+      let pct = 0;
+      const timer = setInterval(() => {
+        pct = Math.min(pct + 4, 92);
+        ringFg.style.strokeDashoffset = circumference - (pct / 100) * circumference;
+        ringPct.textContent = `${pct}%`;
+        const idx = Math.min(Math.floor(pct / 25), msgs.length - 1);
+        loadingMsg.textContent = msgs[idx];
+      }, 95);
+
+      let resultData = null;
+      try {
+        const res = await fetch("/api/diagnostico", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(answers)
+        });
+        if (!res.ok) throw new Error("API error");
+        resultData = await res.json();
+      } catch (err) {
+        resultData = localFallback();
+      }
+
+      clearInterval(timer);
+      ringFg.style.strokeDashoffset = 0;
+      ringPct.textContent = "100%";
+      loadingMsg.textContent = "Diagnóstico pronto!";
+
+      setTimeout(() => {
+        step = 12;
+        renderResult(resultData);
+      }, 380);
+    }
+
+    function localFallback() {
+      const obs = answers.obstaculos.length ? answers.obstaculos.join(", ") : "falta de estrutura";
+      return {
+        tituloPerfil: "Treino com Alto Potencial Travado",
+        metricas: { eficiencia: 48, riscoEstagnacao: 76, potencial30d: 91 },
+        analise: `Para o seu objetivo de ${answers.objetivo.toLowerCase()} treinando com ${answers.tempo.toLowerCase()} por sessão, o maior gargalo hoje é lidar com ${obs.toLowerCase()}. Sem uma divisão de treinos clara e progressão de cargas planejada, o corpo se adapta rápido e para de responder.`,
+        semanas: [
+          "Semana 1: Ajuste da divisão de treino para o seu tempo real e padronização da execução.",
+          "Semana 2: Início da progressão controlada de cargas e controle de descanso entre séries.",
+          "Semana 3: Quebra de platô nos exercícios principais com volume otimizado.",
+          "Semana 4: Consolidação da rotina, ganho de força e primeiros sinais visíveis no espelho."
+        ]
+      };
+    }
+
+    function renderResult(data) {
+      updateHeader();
+      const m = data.metricas || { eficiencia: 50, riscoEstagnacao: 75, potencial30d: 90 };
+      const semanas = Array.isArray(data.semanas) && data.semanas.length === 4 ? data.semanas : localFallback().semanas;
+
+      root.innerHTML = `
+        <div class="screen">
+          <span class="badge">SEU RESULTADO PERSONALIZADO</span>
+          <h2>${data.tituloPerfil || "Seu Diagnóstico de Treino"}</h2>
+          <p class="subtitle">Análise gerada com base na sua rotina de treino e objetivo atual.</p>
+
+          <div class="result-card">
+            <div class="metric-row">
+              <div class="metric-head"><span>Eficiência Atual do Treino</span><span>${m.eficiencia}%</span></div>
+              <div class="metric-bar"><div class="metric-fill" data-w="${m.eficiencia}" style="background: var(--amber);"></div></div>
+            </div>
+            <div class="metric-row">
+              <div class="metric-head"><span>Risco de Estagnação</span><span>${m.riscoEstagnacao}%</span></div>
+              <div class="metric-bar"><div class="metric-fill" data-w="${m.riscoEstagnacao}" style="background: var(--accent);"></div></div>
+            </div>
+            <div class="metric-row">
+              <div class="metric-head"><span>Potencial de Evolução em 30 Dias</span><span>${m.potencial30d}%</span></div>
+              <div class="metric-bar"><div class="metric-fill" data-w="${m.potencial30d}" style="background: var(--green);"></div></div>
+            </div>
+          </div>
+
+          <div class="result-card">
+            <p class="analysis-text">${data.analise}</p>
+          </div>
+
+          <div class="result-card">
+            <h3 style="font-size:15px; margin-bottom:12px;">Seu mapa prático de 4 semanas</h3>
+            <div class="timeline">
+              ${semanas.map((txt, i) => `
+                <div class="week-item">
+                  <span class="week-tag">SEM ${i + 1}</span>
+                  <span class="week-desc">${txt.replace(/^Semana\s*\d\s*:\s*/i, "")}</span>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="offer-box">
+            <span class="badge" style="margin-bottom:10px;">PRÓXIMO PASSO RECOMENDADO</span>
+            <h3>${QUIZ_CONFIG.ctaTitle}</h3>
+            <p>${QUIZ_CONFIG.ctaSubtitle}</p>
+            <a class="btn-primary" href="${QUIZ_CONFIG.ctaUrl}" target="_blank" rel="noopener noreferrer">${QUIZ_CONFIG.ctaButtonText}</a>
+          </div>
+
+          <button class="btn-ghost" id="resetBtn">Refazer diagnóstico (modo teste)</button>
+        </div>
+      `;
+
+      setTimeout(() => {
+        root.querySelectorAll(".metric-fill").forEach(bar => {
+          bar.style.width = `${bar.dataset.w}%`;
+        });
+      }, 80);
+
+      document.getElementById("resetBtn").addEventListener("click", () => {
+        answers.obstaculos = [];
+        step = 0;
+        render();
+      });
+    }
+
+    function render() {
+      updateHeader();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+
+      if (step === 0) {
+        root.innerHTML = `
+          <div class="screen">
+            <span class="badge">${QUIZ_CONFIG.handle}</span>
+            <h1>Descubra em 1 minuto o que está travando os seus resultados no treino.</h1>
+            <p class="subtitle">Responda 9 perguntas rápidas e receba um diagnóstico personalizado com inteligência artificial para sair do treino genérico.</p>
+            <ul class="check-list">
+              <li><span class="check-icon">✓</span><span>Identifica os erros invisíveis na sua rotina e divisão de treino</span></li>
+              <li><span class="check-icon">✓</span><span>Calcula seu risco real de estagnação e potencial de evolução</span></li>
+              <li><span class="check-icon">✓</span><span>Mostra o caminho prático para os próximos 30 dias</span></li>
+            </ul>
+            <button class="btn-primary" id="startBtn">Começar diagnóstico gratuito</button>
+          </div>
+        `;
+        document.getElementById("startBtn").addEventListener("click", next);
+        return;
+      }
+
+      if (step === 1) {
+        return renderSingle("PERGUNTA 1", "Qual é o seu principal objetivo hoje?", "Escolha a prioridade número 1 para os próximos meses.", "objetivo", [
+          "Emagrecer e definir o corpo",
+          "Ganhar massa muscular (hipertrofia)",
+          "Sair do sedentarismo e criar constância",
+          "Melhorar força e execução dos exercícios"
+        ]);
+      }
+
+      if (step === 2) {
+        return renderSingle("PERGUNTA 2", "Onde você costuma treinar?", "", "local", [
+          "Academia completa",
+          "Academia de condomínio",
+          "Em casa (com ou sem equipamentos)"
+        ]);
+      }
+
+      if (step === 3) {
+        return renderSingle("PERGUNTA 3", "Quantos dias por semana você consegue treinar de verdade?", "", "frequencia", [
+          "Estou parado(a) no momento",
+          "2 a 3 dias por semana",
+          "4 a 5 dias por semana",
+          "6 dias ou mais por semana"
+        ]);
+      }
+
+      if (step === 4) {
+        return renderSlider("PERGUNTA 4", "Qual é a sua idade?", "Isso ajuda a calibrar o volume e a recuperação ideal.", "idade", 16, 70, "anos");
+      }
+
+      if (step === 5) {
+        return renderSlider("PERGUNTA 5", "Qual é a sua altura?", "Arraste o controle até a sua medida aproximada.", "altura", 140, 210, "cm");
+      }
+
+      if (step === 6) {
+        return renderSlider("PERGUNTA 6", "Qual é o seu peso atual?", "Usado apenas para contextualizar seu diagnóstico.", "peso", 45, 150, "kg");
+      }
+
+      if (step === 7) {
+        return renderAuthority();
+      }
+
+      if (step === 8) {
+        return renderMulti("PERGUNTA 7", "Quais são os seus maiores obstáculos hoje?", "Pode marcar mais de uma opção.", "obstaculos", [
+          "Sigo ficha genérica da academia e não vejo mudança",
+          "Falta de constância e motivação",
+          "Estagnei nas cargas e no físico",
+          "Tenho pouco tempo livre para treinar",
+          "Fico em dúvida se estou executando certo"
+        ]);
+      }
+
+      if (step === 9) {
+        return renderSingle("PERGUNTA 8", "Quanto tempo você tem disponível por treino?", "", "tempo", [
+          "20 a 30 minutos",
+          "40 a 50 minutos",
+          "1 hora ou mais"
+        ]);
+      }
+
+      if (step === 10) {
+        return renderSingle("PERGUNTA 9", "O que você mais quer ver mudar nos próximos 30 dias?", "", "meta30d", [
+          "Desinchar e ver as roupas mais largas",
+          "Sentir os músculos mais firmes e evoluir nas cargas",
+          "Ter um treino fechado e parar de improvisar na academia",
+          "Criar disciplina e energia no dia a dia"
+        ]);
+      }
+
+      if (step === 11) {
+        return renderLoadingAndFetch();
+      }
+    }
+
+    render();
+  </script>
+</body>
+</html>
