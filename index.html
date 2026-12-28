@@ -1,0 +1,116 @@
+function buildFallback(data = {}) {
+  const objetivo = (data.objetivo || "evoluir nos treinos").toLowerCase();
+  const tempo = (data.tempo || "40 a 50 minutos").toLowerCase();
+  const obstaculos = Array.isArray(data.obstaculos) && data.obstaculos.length
+    ? data.obstaculos.join(", ").toLowerCase()
+    : "falta de periodização";
+
+  return {
+    tituloPerfil: "Potencial Alto Travado por Falta de Estrutura",
+    metricas: {
+      eficiencia: 46,
+      riscoEstagnacao: 78,
+      potencial30d: 92
+    },
+    analise: `Para quem busca ${objetivo} com ${tempo} por sessão, o principal freio hoje está ligado a ${obstaculos}. Sem uma planilha estruturada com progressão de cargas e escolha certa de exercícios, você gasta energia mas o corpo estagna rápido.`,
+    semanas: [
+      "Semana 1: Organizar a divisão de treino para caber no seu tempo real e eliminar exercícios desnecessários.",
+      "Semana 2: Aplicar técnica limpa e controle de descanso para aumentar a intensidade real.",
+      "Semana 3: Iniciar progressão planejada de cargas e repetições para quebrar o platô.",
+      "Semana 4: Consolidar a constância com ganho claro de força, disposição e resposta visual."
+    ]
+  };
+}
+
+module.exports = async (req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+
+  if (req.method === "OPTIONS") {
+    return res.status(200).end();
+  }
+
+  if (req.method !== "POST") {
+    return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  const data = req.body || {};
+  const apiKey = process.env.GEMINI_API_KEY;
+
+  if (!apiKey) {
+    return res.status(200).json(buildFallback(data));
+  }
+
+  const prompt = `Você é o assistente técnico do personal trainer Sebastian (@sebastiantreinador).
+Analise as respostas abaixo de um seguidor e devolva APENAS um JSON válido (sem markdown) no formato exato:
+{
+  "tituloPerfil": "string curta e impactante (máx 45 caracteres)",
+  "metricas": {
+    "eficiencia": number entre 30 e 68,
+    "riscoEstagnacao": number entre 62 e 92,
+    "potencial30d": number entre 82 e 97
+  },
+  "analise": "parágrafo direto de 3 a 4 frases em português do Brasil citando explicitamente o objetivo, o tempo disponível e o principal obstáculo marcado, explicando por que uma planilha estruturada resolve esse travamento",
+  "semanas": [
+    "Semana 1: ...",
+    "Semana 2: ...",
+    "Semana 3: ...",
+    "Semana 4: ..."
+  ]
+}
+
+Respostas do seguidor:
+- Objetivo: ${data.objetivo || "Não informado"}
+- Local de treino: ${data.local || "Não informado"}
+- Frequência: ${data.frequencia || "Não informada"}
+- Idade: ${data.idade || 28} anos | Altura: ${data.altura || 172} cm | Peso: ${data.peso || 74} kg
+- Obstáculos: ${Array.isArray(data.obstaculos) ? data.obstaculos.join(", ") : "Não informado"}
+- Tempo por treino: ${data.tempo || "Não informado"}
+- Meta em 30 dias: ${data.meta30d || "Não informada"}
+
+Regras: tom motivador, técnico e realista, sem promessas médicas milagrosas.`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6500);
+
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.7
+          }
+        })
+      }
+    );
+
+    clearTimeout(timeout);
+
+    if (!response.ok) {
+      return res.status(200).json(buildFallback(data));
+    }
+
+    const json = await response.json();
+    const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) {
+      return res.status(200).json(buildFallback(data));
+    }
+
+    const parsed = JSON.parse(rawText);
+    if (!parsed.tituloPerfil || !parsed.analise || !Array.isArray(parsed.semanas)) {
+      return res.status(200).json(buildFallback(data));
+    }
+
+    return res.status(200).json(parsed);
+  } catch (err) {
+    clearTimeout(timeout);
+    return res.status(200).json(buildFallback(data));
+  }
+};
